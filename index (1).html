@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Learning Practicals</title>
+<style>
+body{font-family:Georgia,serif;max-width:900px;margin:0 auto;padding:12px;color:#222;background:#fff;line-height:1.5}
+h1{font-size:1.5rem}
+.bar{position:sticky;top:0;background:#fff;padding:8px 0;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #ccc}
+input{flex:1;min-width:160px;padding:8px;border:1px solid #888;font-size:1rem}
+button{padding:8px 12px;border:1px solid #444;background:#f2f2f2;cursor:pointer;font-size:.9rem}
+details{border:1px solid #ccc;margin:10px 0}
+summary{padding:10px;font-weight:bold;cursor:pointer;background:#f7f7f7}
+.in{padding:0 12px 12px}
+h4{margin:12px 0 4px}
+pre{background:#f4f4f4;border:1px solid #ddd;padding:10px;overflow-x:auto;font-size:.85rem;margin:4px 0}
+.note{font-size:.85rem;color:#555}
+</style></head><body>
+<h1>Deep Learning Practical Solutions</h1>
+<p class="note">Code was written for exam revision but not executed here. Outputs shown are illustrative, not verified. Datasets: folder-based ones need a download (see each note).</p>
+<div class="bar"><input id="q" placeholder="Search problems..." oninput="filt()">
+<button onclick="all(true)">Expand all</button><button onclick="all(false)">Collapse all</button></div>
+<div id="list"></div>
+<script>
+const KI=`import numpy as np, tensorflow as tf
+from sklearn.metrics import classification_report, ConfusionMatrixDisplay
+import matplotlib.pyplot as plt
+tr = tf.keras.utils.image_dataset_from_directory('data/train', image_size=(224,224), batch_size=32)
+va = tf.keras.utils.image_dataset_from_directory('data/val', image_size=(224,224), batch_size=32, shuffle=False)
+n = len(tr.class_names)
+`;
+const KE=`
+y_true = np.concatenate([y for x, y in va])
+y_pred = model.predict(va).argmax(1)
+print(classification_report(y_true, y_pred, target_names=tr.class_names))  # accuracy, precision, recall, F1
+ConfusionMatrixDisplay.from_predictions(y_true, y_pred, display_labels=tr.class_names)
+plt.show()`;
+function kp(mod,cls){return KI.replace('import numpy','from tensorflow.keras.applications.'+mod+' import '+cls+', preprocess_input\nimport numpy')+`tr = tr.map(lambda x, y: (preprocess_input(x), y))
+va = va.map(lambda x, y: (preprocess_input(x), y))
+base = `+cls+`(weights='imagenet', include_top=False, input_shape=(224,224,3), pooling='avg')
+base.trainable = False   # use as feature extractor
+model = tf.keras.Sequential([base, tf.keras.layers.Dense(n, activation='softmax')])
+model.compile('adam', 'sparse_categorical_crossentropy', metrics=['accuracy'])
+model.fit(tr, validation_data=va, epochs=5)
+`+KE}
+function tp(load,head){return `import torch, torch.nn as nn
+from torchvision import datasets, transforms, models
+from torch.utils.data import DataLoader
+from sklearn.metrics import classification_report, ConfusionMatrixDisplay
+import matplotlib.pyplot as plt
+t = transforms.Compose([transforms.Resize((224,224)), transforms.ToTensor(),
+    transforms.Normalize([0.485,0.456,0.406], [0.229,0.224,0.225])])
+tr = DataLoader(datasets.ImageFolder('data/train', t), batch_size=32, shuffle=True)
+vd = datasets.ImageFolder('data/val', t)
+va = DataLoader(vd, batch_size=32)
+n = len(vd.classes)
+model = `+load+`
+for p in model.parameters(): p.requires_grad = False   # freeze pre-trained layers
+`+head+`   # new output layer
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+model.to(dev)
+opt = torch.optim.Adam(filter(lambda p: p.requires_grad, model.parameters()), 1e-3)
+loss_fn = nn.CrossEntropyLoss()
+for e in range(5):
+    model.train()
+    for x, y in tr:
+        x, y = x.to(dev), y.to(dev)
+        opt.zero_grad(); loss_fn(model(x), y).backward(); opt.step()
+    print('epoch', e+1, 'done')
+model.eval(); y_true, y_pred = [], []
+with torch.no_grad():
+    for x, y in va:
+        y_pred += model(x.to(dev)).argmax(1).cpu().tolist(); y_true += y.tolist()
+print(classification_report(y_true, y_pred, target_names=vd.classes))  # accuracy, precision, recall, F1
+ConfusionMatrixDisplay.from_predictions(y_true, y_pred, display_labels=vd.classes)
+plt.show()`}
+function seq(layer){return `import numpy as np
+from tensorflow.keras.datasets import imdb
+from tensorflow.keras.preprocessing.sequence import pad_sequences
+from tensorflow.keras import Sequential
+from tensorflow.keras.layers import Embedding, `+layer+`, Dense
+(xtr, ytr), (xte, yte) = imdb.load_data(num_words=5000)
+xtr = pad_sequences(xtr, maxlen=100); xte = pad_sequences(xte, maxlen=100)
+model = Sequential([Embedding(5000, 32), `+layer+`(32), Dense(1, activation='sigmoid')])
+model.compile('adam', 'binary_crossentropy', metrics=['accuracy'])
+model.fit(xtr, ytr, epochs=3, batch_size=64, validation_split=0.2)
+print(model.evaluate(xte, yte))`}
+const SO=`Epoch 3/3 - accuracy: ~0.90 - val_accuracy: ~0.82
+Test [loss, accuracy]: ~[0.42, 0.82]  (illustrative)`;
+const IO=`              precision    recall  f1-score   support
+ class_0          0.9x       0.9x      0.9x       ...
+ accuracy                                0.9x
+(plus a confusion-matrix plot)  (illustrative)`;
+const P=[
+["Data Preprocessing","Load a sample dataset and perform data preprocessing, normalization, train-test splitting, and visualization.",
+"Load Wine data, check for missing values, scale with StandardScaler, split 80/20, plot.",
+`import pandas as pd, matplotlib.pyplot as plt
+from sklearn.datasets import load_wine
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split
+d = load_wine(as_frame=True)
+df = d.frame
+print(df.head()); print(df.isnull().sum().sum(), 'missing values')
+X, y = d.data, d.target
+Xs = StandardScaler().fit_transform(X)            # normalization
+Xtr, Xte, ytr, yte = train_test_split(Xs, y, test_size=0.2, random_state=42)
+print(Xtr.shape, Xte.shape)
+df.hist(figsize=(10,8)); plt.show()                # visualization
+plt.scatter(X.iloc[:,0], X.iloc[:,1], c=y); plt.show()`,
+`5 rows of data; 0 missing values
+(142, 13) (36, 13)
++ histograms and scatter plot  (illustrative)`],
+["MLP Classification","Implement an MLP model using TensorFlow/Keras to classify the Iris or Wine dataset and evaluate its performance.",
+"Scale Iris, train a small Dense network, evaluate on the test set.",
+`from sklearn.datasets import load_iris
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split
+from tensorflow.keras import Sequential
+from tensorflow.keras.layers import Dense
+X, y = load_iris(return_X_y=True)
+X = StandardScaler().fit_transform(X)
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, random_state=42)
+model = Sequential([Dense(16, activation='relu', input_shape=(4,)),
+                    Dense(8, activation='relu'),
+                    Dense(3, activation='softmax')])
+model.compile('adam', 'sparse_categorical_crossentropy', metrics=['accuracy'])
+model.fit(Xtr, ytr, epochs=50, validation_split=0.2, verbose=0)
+loss, acc = model.evaluate(Xte, yte)
+print('Test accuracy:', acc)`,
+`Test accuracy: ~0.93 to 1.00  (illustrative)`],
+["Forward and Backpropagation","Implement an MLP model using TensorFlow/Keras and observe the effect of learning rate or epochs on model performance.",
+"Keras does forward and backward passes in fit(). Train the same MLP with different learning rates and compare accuracy.",
+`from sklearn.datasets import load_iris
+from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import train_test_split
+from tensorflow.keras import Sequential
+from tensorflow.keras.layers import Dense
+from tensorflow.keras.optimizers import Adam
+import matplotlib.pyplot as plt
+X, y = load_iris(return_X_y=True)
+X = StandardScaler().fit_transform(X)
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, random_state=42)
+for lr in [0.0001, 0.001, 0.01, 0.1]:
+    model = Sequential([Dense(16, activation='relu', input_shape=(4,)), Dense(3, activation='softmax')])
+    model.compile(Adam(lr), 'sparse_categorical_crossentropy', metrics=['accuracy'])
+    h = model.fit(Xtr, ytr, epochs=50, verbose=0)
+    print('lr =', lr, 'test acc =', model.evaluate(Xte, yte, verbose=0)[1])
+    plt.plot(h.history['loss'], label=str(lr))
+plt.xlabel('epoch'); plt.ylabel('loss'); plt.legend(); plt.show()`,
+`lr = 0.0001 test acc = ~0.70
+lr = 0.001  test acc = ~0.93
+lr = 0.01   test acc = ~0.97
+lr = 0.1    test acc = ~0.93
+Very small lr learns slowly; very large lr is unstable  (illustrative)`],
+["LSTM Time-Series Prediction","Implement an LSTM model to predict future values using a sample time-series dataset.",
+"Create a sine wave, turn it into windows of 20 past values to predict the next one, train an LSTM and plot predictions.",
+`import numpy as np, matplotlib.pyplot as plt
+from tensorflow.keras import Sequential
+from tensorflow.keras.layers import LSTM, Dense
+data = np.sin(np.linspace(0, 100, 1000))
+w = 20
+X = np.array([data[i:i+w] for i in range(len(data)-w)]).reshape(-1, w, 1)
+y = data[w:]
+s = int(0.8*len(X))
+Xtr, Xte, ytr, yte = X[:s], X[s:], y[:s], y[s:]
+model = Sequential([LSTM(50, input_shape=(w,1)), Dense(1)])
+model.compile('adam', 'mse')
+model.fit(Xtr, ytr, epochs=10, batch_size=32, verbose=0)
+print('Test MSE:', model.evaluate(Xte, yte, verbose=0))
+pred = model.predict(Xte)
+plt.plot(yte, label='actual'); plt.plot(pred, label='predicted'); plt.legend(); plt.show()`,
+`Test MSE: ~0.001 (small)
+Plot: predicted curve closely follows actual sine wave  (illustrative)`],
+["RNN Classification","Implement an RNN model for sequence classification using a sample dataset.",
+"IMDB reviews are sequences of word ids. Pad to equal length, Embedding then SimpleRNN, sigmoid output.",seq('SimpleRNN'),SO],
+["LSTM Classification","Implement an LSTM model for sequence classification using a sample dataset.",
+"Same pipeline as RNN with an LSTM layer.",seq('LSTM'),SO],
+["GRU Classification","Implement a GRU model for sequence classification using a sample dataset.",
+"Same pipeline as RNN with a GRU layer.",seq('GRU'),SO],
+["CNN Image Classification","Implement a CNN model to classify images using a Tomato or Soybean disease dataset. Display Accuracy, Precision, Recall, F1-score, and Confusion Matrix.",
+"Dataset: PlantVillage tomato images (Kaggle), arranged as data/train/&lt;class&gt;/ and data/val/&lt;class&gt;/. Build a small CNN, train, then report metrics with sklearn.",
+KI.replace('import numpy','from tensorflow.keras import layers\nimport numpy')+`model = tf.keras.Sequential([
+    layers.Rescaling(1./255, input_shape=(224,224,3)),
+    layers.Conv2D(32, 3, activation='relu'), layers.MaxPooling2D(),
+    layers.Conv2D(64, 3, activation='relu'), layers.MaxPooling2D(),
+    layers.Flatten(), layers.Dense(128, activation='relu'),
+    layers.Dense(n, activation='softmax')])
+model.compile('adam', 'sparse_categorical_crossentropy', metrics=['accuracy'])
+model.fit(tr, validation_data=va, epochs=10)
+`+KE,IO],
+["AlexNet Image Classification","Implement a pre-trained AlexNet model for image classification. Display Accuracy, Precision, Recall, F1-score, and Confusion Matrix.",
+"Keras has no built-in AlexNet, so use PyTorch torchvision. Freeze layers, replace last layer, train, evaluate. Same data folders as Problem 8.",
+tp("models.alexnet(weights='DEFAULT')","model.classifier[6] = nn.Linear(4096, n)"),IO],
+["VGG16 Image Classification","Implement a pre-trained VGG16 model for image classification. Display Accuracy, Precision, Recall, F1-score, and Confusion Matrix.",
+"Use ImageNet VGG16 as a frozen feature extractor with a new softmax layer. Same data folders as Problem 8.",kp('vgg16','VGG16'),IO],
+["ResNet50 Image Classification","Implement a pre-trained ResNet50 model for image classification. Display Accuracy, Precision, Recall, F1-score, and Confusion Matrix.",
+"Same as VGG16 with ResNet50.",kp('resnet50','ResNet50'),IO],
+["EfficientNetB0 Image Classification","Implement a pre-trained EfficientNetB0 model for image classification. Display Accuracy, Precision, Recall, F1-score, and Confusion Matrix.",
+"Same as VGG16 with EfficientNetB0.",kp('efficientnet','EfficientNetB0'),IO],
+["BERT Text Classification","Implement a pre-trained BERT model for sentiment analysis using a sample text dataset.",
+"Use a BERT already fine-tuned on SST-2 through the Hugging Face pipeline and check it on a small sample (needs: pip install transformers).",
+`from transformers import pipeline
+clf = pipeline('sentiment-analysis', model='textattack/bert-base-uncased-SST-2')
+texts = ['I loved this movie, it was fantastic', 'Worst film ever, a total waste of time',
+         'The acting was brilliant', 'Boring and too long']
+labels = [1, 0, 1, 0]                                   # 1 = positive
+out = clf(texts)
+pred = [int(o['label'] == 'LABEL_1') for o in out]
+for t, o in zip(texts, out): print(t, '->', o['label'], round(o['score'], 2))
+print('Accuracy:', sum(p == l for p, l in zip(pred, labels)) / len(labels))`,
+`I loved this movie... -> LABEL_1 0.99
+Worst film ever... -> LABEL_0 0.99
+Accuracy: ~1.0  (illustrative; LABEL_1 = positive)`],
+["Vision Transformer Classification","Implement a pre-trained Vision Transformer (ViT) model for image classification. Display Accuracy, Precision, Recall, F1-score, and Confusion Matrix.",
+"Use torchvision vit_b_16 pre-trained on ImageNet, replace the head, train. Same data folders as Problem 8.",
+tp("models.vit_b_16(weights='DEFAULT')","model.heads.head = nn.Linear(768, n)"),IO],
+["Audio Classification","Implement a deep learning model for audio classification using a sample audio dataset.",
+"Dataset: any folder audio/&lt;class&gt;/*.wav (e.g. Free Spoken Digit or ESC-50 subset). Convert each clip to 40 MFCC features (needs: pip install librosa), train a Dense network.",
+`import os, numpy as np, librosa
+from sklearn.model_selection import train_test_split
+from tensorflow.keras import Sequential
+from tensorflow.keras.layers import Dense, Dropout
+classes = sorted(os.listdir('audio'))
+X, y = [], []
+for i, c in enumerate(classes):
+    for f in os.listdir('audio/' + c):
+        sig, sr = librosa.load('audio/' + c + '/' + f, duration=3)
+        X.append(librosa.feature.mfcc(y=sig, sr=sr, n_mfcc=40).mean(axis=1)); y.append(i)
+X, y = np.array(X), np.array(y)
+Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, random_state=42)
+model = Sequential([Dense(128, activation='relu', input_shape=(40,)), Dropout(0.3),
+                    Dense(64, activation='relu'), Dense(len(classes), activation='softmax')])
+model.compile('adam', 'sparse_categorical_crossentropy', metrics=['accuracy'])
+model.fit(Xtr, ytr, epochs=30, validation_split=0.2, verbose=0)
+print('Test accuracy:', model.evaluate(Xte, yte)[1])`,
+`Test accuracy: depends on dataset, e.g. ~0.80  (illustrative)`]];
+const L=document.getElementById('list');
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+P.forEach((p,i)=>{const d=document.createElement('details');
+d.innerHTML='<summary>'+(i+1)+'. '+p[0]+'</summary><div class="in"><h4>Problem Statement</h4><p><b>'+p[0]+':</b> '+p[1]+'</p><h4>Solution</h4><p>'+p[2]+'</p><h4>Python Code</h4><button>Copy code</button><pre><code>'+esc(p[3])+'</code></pre><h4>Expected Output (illustrative, not executed)</h4><pre>'+esc(p[4])+'</pre></div>';
+d.querySelector('button').onclick=function(){const b=this;navigator.clipboard.writeText(p[3]).then(()=>{b.textContent='Copied!';setTimeout(()=>b.textContent='Copy code',1500)},()=>{b.textContent='Copy failed'})};
+L.appendChild(d)});
+function all(o){document.querySelectorAll('details').forEach(d=>d.open=o)}
+function filt(){const q=document.getElementById('q').value.toLowerCase();
+document.querySelectorAll('details').forEach(d=>d.style.display=d.textContent.toLowerCase().includes(q)?'':'none')}
+</script></body></html>
